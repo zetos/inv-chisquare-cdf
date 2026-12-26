@@ -62,5 +62,13 @@
     "c8": "^12.0.0",
     "fast-check": "^4.9.0",
     "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "c8": {
+      "test-exclude": {
+        "glob": "14.0.9",
+        "minimatch": "11.0.27"
+      }
+    }
   }
 }
