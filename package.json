@@ -21,7 +21,7 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "npm run build && node --test --test-reporter=spec dist/test/*.test.js",
-    "coverage": "npm run build && c8 --all --extension=.js --include=dist/src/**/*.js --exclude=dist/test/** --reporter=text --reporter=lcov node --test --test-reporter=spec dist/test/*.test.js",
+    "coverage": "npm run build && node --enable-source-maps scripts/coverage.mjs",
     "prepack": "npm run build",
     "check:package": "npm pack --dry-run --ignore-scripts",
     "changeset": "changeset",
@@ -59,7 +59,6 @@
     "@changesets/changelog-github": "^1.0.1",
     "@changesets/cli": "^3.0.2",
     "@types/node": "^24.0.0",
-    "c8": "^12.0.0",
     "fast-check": "^4.9.0",
     "typescript": "^7.0.2"
   }
