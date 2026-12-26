@@ -1,6 +1,6 @@
 ---
 name: functional-refactoring
-description: Use when refactoring TypeScript or JavaScript numerical, array-processing, or iterative code toward immutable functional patterns such as folds, reducers, pure state transitions, or safely bounded recursion.
+description: Use when refactoring or reviewing code.
 compatibility: opencode
 metadata:
   project: inv-chisquare-cdf
@@ -84,13 +84,13 @@ For a floating-point refactor, compare the old and new implementations over repr
 
 Before editing, compare the existing and proposed implementations:
 
-| Concern | Required check |
-| --- | --- |
-| Time | Do not worsen asymptotic complexity or perform avoidable extra iterations. |
-| Space | Do not allocate an input-sized range or repeated state objects without a concrete benefit. |
-| Stack | Prove a small recursion bound; otherwise avoid recursion. |
-| Numerical behavior | Preserve order and compare outputs when arithmetic structure changes. |
-| Readability | The resulting control flow should be shorter or easier to reason about. |
+| Concern            | Required check                                                                             |
+| ------------------ | ------------------------------------------------------------------------------------------ |
+| Time               | Do not worsen asymptotic complexity or perform avoidable extra iterations.                 |
+| Space              | Do not allocate an input-sized range or repeated state objects without a concrete benefit. |
+| Stack              | Prove a small recursion bound; otherwise avoid recursion.                                  |
+| Numerical behavior | Preserve order and compare outputs when arithmetic structure changes.                      |
+| Readability        | The resulting control flow should be shorter or easier to reason about.                    |
 
 Reject or narrow the refactor if it fails any gate. Explain why retaining a loop is the more functional engineering choice when it keeps effects local and behavior explicit.
 
