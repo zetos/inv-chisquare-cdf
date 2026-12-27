@@ -18,11 +18,10 @@ import { regLowGamma, regUpperGamma } from './regLowGamma.js';
 export function chiSquareCDF(value: number, degreesOfFreedom: number): number {
   validateParameters(value, degreesOfFreedom);
 
+  if (value === 0) return 0;
   const shape = degreesOfFreedom / 2;
 
-  return value === Infinity || (value > 0 && shape === 0)
-    ? 1
-    : regLowGamma(shape, value / 2);
+  return shape === 0 ? 1 : regLowGamma(shape, value / 2);
 }
 
 /**
@@ -49,11 +48,10 @@ export function chiSquareSurvival(
 ): number {
   validateParameters(value, degreesOfFreedom);
 
+  if (value === 0) return 1;
   const shape = degreesOfFreedom / 2;
 
-  return value === Infinity || (value > 0 && shape === 0)
-    ? 0
-    : regUpperGamma(shape, value / 2);
+  return shape === 0 ? 0 : regUpperGamma(shape, value / 2);
 }
 
 function validateParameters(value: number, degreesOfFreedom: number): void {
@@ -61,10 +59,7 @@ function validateParameters(value: number, degreesOfFreedom: number): void {
     throw new Error('The value in param "value" is not a number.');
   }
 
-  if (
-    typeof degreesOfFreedom !== 'number' ||
-    !Number.isFinite(degreesOfFreedom)
-  ) {
+  if (!Number.isFinite(degreesOfFreedom)) {
     throw new Error('The value in param "degreesOfFreedom" is not a number.');
   }
 

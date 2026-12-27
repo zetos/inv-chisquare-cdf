@@ -29,6 +29,12 @@ describe('normalVarianceConfidenceInterval', () => {
     });
   });
 
+  it('preserves finite endpoints when the scaled variance overflows', () => {
+    const interval = normalVarianceConfidenceInterval(1e307, 20);
+    assertClose(interval.lower / 1e307, 0.5783456398680306);
+    assertClose(interval.upper / 1e307, 2.133269504235841);
+  });
+
   it('widens as the confidence level increases', () => {
     const narrow = normalVarianceConfidenceInterval(4, 20, 0.9);
     const wide = normalVarianceConfidenceInterval(4, 20, 0.99);

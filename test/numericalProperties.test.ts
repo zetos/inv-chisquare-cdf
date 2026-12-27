@@ -205,17 +205,18 @@ describe('numerical properties', () => {
           1e-9,
       );
 
-      const belowSmallShape = previousPositiveFloat(1e-8);
-      const belowSmallX = previousPositiveFloat(0.1);
+      const belowSmallShape = previousPositiveFloat(1e-5);
+      const smallShapeBoundary = 1 + belowSmallShape;
+      const belowSmallX = previousPositiveFloat(smallShapeBoundary);
       assert.ok(
         Math.abs(
-          regUpperGamma(belowSmallShape, 0.05) - regUpperGamma(1e-8, 0.05),
+          regUpperGamma(belowSmallShape, 0.05) - regUpperGamma(1e-5, 0.05),
         ) <= 2e-15,
       );
       assert.ok(
         Math.abs(
           regUpperGamma(belowSmallShape, belowSmallX) -
-            regUpperGamma(belowSmallShape, 0.1),
+            regUpperGamma(belowSmallShape, smallShapeBoundary),
         ) <= 2e-15,
       );
     });

@@ -52,10 +52,23 @@ export function chiSquareStatistic(
   expected: readonly number[],
 ): number {
   validateFrequencies(observed, expected);
+  return pearsonStatistic(observed, expected);
+}
 
+function pearsonStatistic(
+  observed: readonly number[],
+  expected: readonly number[],
+): number {
   return observed.reduce((sum, value, index) => {
     const expectedValue = expected[index]!;
-    return sum + (value - expectedValue) ** 2 / expectedValue;
+    const difference = value - expectedValue;
+    const square = difference ** 2;
+    // Divide first only when squaring overflows or loses precision to underflow.
+    const contribution =
+      square === Infinity || square < 2 ** -1022
+        ? (difference / expectedValue) * difference
+        : square / expectedValue;
+    return sum + contribution;
   }, 0);
 }
 
@@ -108,28 +121,44 @@ export function chiSquareGoodnessOfFit(
     throw new Error('Every observed count must be an integer.');
   }
 
-  const observedTotal = observed.reduce((sum, count) => sum + count, 0);
-  const expectedTotal = expected.reduce((sum, count) => sum + count, 0);
-  const totalTolerance =
-    4 *
-    Number.EPSILON *
-    observed.length *
-    Math.max(1, observedTotal, expectedTotal);
-
-  if (Math.abs(observedTotal - expectedTotal) > totalTolerance) {
+  if (!matchingTotals(observed, expected)) {
     throw new Error(
       'Expected values must be counts whose total matches the observed total; relative weights are not scaled automatically.',
     );
   }
 
   const degreesOfFreedom = resolveDegreesOfFreedom(observed.length, options);
-  const statistic = chiSquareStatistic(observed, expected);
+  const statistic = pearsonStatistic(observed, expected);
 
   return {
     statistic,
     degreesOfFreedom,
     pValue: chiSquareSurvival(statistic, degreesOfFreedom),
   };
+}
+
+function matchingTotals(
+  observed: readonly number[],
+  expected: readonly number[],
+): boolean {
+  const sum = (total: number, count: number) => total + count;
+  const observedTotal = observed.reduce(sum, 0);
+  const expectedTotal = expected.reduce(sum, 0);
+  const withinTolerance = (left: number, right: number) =>
+    Math.abs(left - right) <=
+    4 * Number.EPSILON * observed.length * Math.max(left, right);
+
+  if (Number.isFinite(observedTotal) && Number.isFinite(expectedTotal)) {
+    return withinTolerance(observedTotal, expectedTotal);
+  }
+
+  // Rescale both arrays by the same factor to keep the comparison finite.
+  const scaledSum = (total: number, count: number) =>
+    total + count / Number.MAX_VALUE;
+  return withinTolerance(
+    observed.reduce(scaledSum, 0),
+    expected.reduce(scaledSum, 0),
+  );
 }
 
 function validateFrequencies(
@@ -150,21 +179,12 @@ function validateFrequencies(
     );
   }
 
-  if (
-    !observed.every(
-      (value) =>
-        typeof value === 'number' && Number.isFinite(value) && value >= 0,
-    )
-  ) {
+  // findIndex visits holes in sparse arrays, unlike every and reduce.
+  if (observed.findIndex((x) => !Number.isFinite(x) || x < 0) !== -1) {
     throw new Error('Every observed value must be finite and non-negative.');
   }
 
-  if (
-    !expected.every(
-      (value) =>
-        typeof value === 'number' && Number.isFinite(value) && value > 0,
-    )
-  ) {
+  if (expected.findIndex((x) => !Number.isFinite(x) || x <= 0) !== -1) {
     throw new Error('Every expected value must be finite and greater than 0.');
   }
 }
@@ -181,42 +201,35 @@ function resolveDegreesOfFreedom(
     throw new Error('The degrees-of-freedom options must be an object.');
   }
 
-  const hasEstimatedParameters = options.estimatedParameters !== undefined;
-  const hasDegreesOfFreedom = options.degreesOfFreedom !== undefined;
+  const { degreesOfFreedom } = options;
+  if (degreesOfFreedom !== undefined) {
+    if (options.estimatedParameters !== undefined) {
+      throw new Error(
+        'Provide either "estimatedParameters" or "degreesOfFreedom", not both.',
+      );
+    }
 
-  if (hasEstimatedParameters && hasDegreesOfFreedom) {
-    throw new Error(
-      'Provide either "estimatedParameters" or "degreesOfFreedom", not both.',
-    );
-  }
-
-  if (hasDegreesOfFreedom) {
-    if (
-      typeof options.degreesOfFreedom !== 'number' ||
-      !Number.isFinite(options.degreesOfFreedom) ||
-      options.degreesOfFreedom <= 0
-    ) {
+    if (!Number.isFinite(degreesOfFreedom) || degreesOfFreedom <= 0) {
       throw new Error(
         'The explicit degrees of freedom must be greater than 0.',
       );
     }
 
-    return options.degreesOfFreedom;
+    return degreesOfFreedom;
   }
 
-  const estimatedParameters = options.estimatedParameters ?? 0;
-
+  const { estimatedParameters = 0 } = options;
   if (!Number.isInteger(estimatedParameters) || estimatedParameters < 0) {
     throw new Error(
       'The number of estimated parameters must be a non-negative integer.',
     );
   }
 
-  const degreesOfFreedom = categoryCount - 1 - estimatedParameters;
+  const remaining = categoryCount - 1 - estimatedParameters;
 
-  if (degreesOfFreedom <= 0) {
+  if (remaining <= 0) {
     throw new Error('The resulting degrees of freedom must be greater than 0.');
   }
 
-  return degreesOfFreedom;
+  return remaining;
 }

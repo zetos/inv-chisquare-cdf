@@ -21,6 +21,28 @@ describe('chiSquareStatistic', () => {
     assert.strictEqual(chiSquareStatistic([2], [1]), 1);
   });
 
+  it('avoids intermediate overflow and underflow when squaring differences', () => {
+    for (const expected of [1e200, 1e-160, 1e-200]) {
+      assertClose(chiSquareStatistic([0], [expected]), expected, {
+        absoluteTolerance: 0,
+        relativeTolerance: 1e-15,
+      });
+    }
+  });
+
+  it('rejects sparse arrays in both public functions', () => {
+    const sparse = new Array<number>(2);
+    sparse[1] = 10;
+    for (const calculate of [chiSquareStatistic, chiSquareGoodnessOfFit]) {
+      assert.throws(() => calculate(sparse, [5, 5]), {
+        message: 'Every observed value must be finite and non-negative.',
+      });
+      assert.throws(() => calculate([5, 5], sparse), {
+        message: 'Every expected value must be finite and greater than 0.',
+      });
+    }
+  });
+
   it('is non-negative, reversal invariant, and homogeneous', () => {
     const frequenciesArbitrary = fc.array(
       fc.record({
@@ -128,6 +150,16 @@ describe('chiSquareGoodnessOfFit', () => {
     assert.ok(Number.isFinite(result.statistic));
   });
 
+  it('compares count totals even when the sum overflows', () => {
+    const counts = [1e308, 1e308];
+    assert.strictEqual(chiSquareGoodnessOfFit(counts, counts).statistic, 0);
+    assert.throws(() => chiSquareGoodnessOfFit([1, 1], counts), /total matches/);
+    assert.throws(
+      () => chiSquareGoodnessOfFit([0, 0], [1e-20, 1e-20]),
+      /total matches/,
+    );
+  });
+
   it('rejects inputs that are not category counts with matching totals', () => {
     assert.throws(() => chiSquareGoodnessOfFit([1], [1]), {
       message: 'Goodness-of-fit testing requires at least two categories.',
@@ -142,7 +174,12 @@ describe('chiSquareGoodnessOfFit', () => {
   });
 
   it('rejects invalid degrees-of-freedom options', () => {
-    for (const estimatedParameters of [-1, 0.5, Infinity]) {
+    for (const estimatedParameters of [
+      -1,
+      0.5,
+      Infinity,
+      null as unknown as number,
+    ]) {
       assert.throws(
         () =>
           chiSquareGoodnessOfFit(observed, expected, {

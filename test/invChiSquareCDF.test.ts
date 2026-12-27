@@ -10,6 +10,20 @@ describe('invChiSquareCDF', () => {
     assertClose(invChiSquareCDF(0.95, 10), 18.307038053275143);
   });
 
+  it('resolves both extreme tails', () => {
+    // Invert the integer-shape Erlang CDF with high-precision arithmetic.
+    assertClose(invChiSquareCDF(1e-15, 16), 0.10096138957660207);
+    assertClose(invChiSquareCDF(1e-14, 14), 0.06788767122764313);
+    const p = 1 - Number.EPSILON / 2;
+    assertClose(invChiSquareCDF(p, 2), -2 * Math.log1p(-p));
+  });
+
+  it('returns a representable subnormal quantile for fractional degrees of freedom', () => {
+    assertClose(invChiSquareCDF(0.025, 0.01), 4.37e-321, {
+      absoluteTolerance: Number.MIN_VALUE,
+    });
+  });
+
   it('rejects non-numeric inputs', () => {
     assert.throws(
       () => invChiSquareCDF('Not a number' as unknown as number, 6),

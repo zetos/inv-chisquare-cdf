@@ -15,7 +15,10 @@ describe('regLowGamma', () => {
       absoluteTolerance: 0,
       relativeTolerance: 1e-12,
     });
-    assertClose(regUpperGamma(1e-12, 1e-18) / 4.086931600899129e-11, 1);
+    // Reference values from scipy.special.gammaincc.
+    assertClose(regUpperGamma(1e-12, 1e-18) / 4.086931600815696e-11, 1);
+    assertClose(regUpperGamma(1e-8, 0.2) / 1.2226505431640653e-8, 1);
+    assert.strictEqual(regUpperGamma(Number.MIN_VALUE, 0.5), Number.MIN_VALUE);
     assert.strictEqual(regUpperGamma(5, 0), 1);
     assert.strictEqual(regUpperGamma(5, Infinity), 0);
     assert.strictEqual(regLowGamma(5, Infinity), 1);
