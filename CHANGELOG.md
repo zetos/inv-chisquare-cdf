@@ -1,5 +1,11 @@
 # inv-chisquare-cdf
 
+## 2.2.3
+
+### Patch Changes
+
+- [#52](https://github.com/zetos/inv-chisquare-cdf/pull/52) [`bfaf9df`](https://github.com/zetos/inv-chisquare-cdf/commit/bfaf9dfa59bfbd06be3966041dfef771bfc3b35a) Thanks [@zetos](https://github.com/zetos)! - Improve inverse gamma and chi-square quantiles in both tails, including subnormal results. Correct probabilities for very small shapes and at zero. Avoid intermediate overflow and underflow in Pearson statistics and variance intervals, and reject sparse counts, mismatched totals, and invalid estimated-parameter counts.
+
 ## 2.2.2
 
 ### Patch Changes
