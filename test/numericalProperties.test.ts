@@ -69,12 +69,9 @@ function erlangSeriesSum(
   term = 1,
   sum = 1,
 ): number {
-  return k >= shape
-    ? sum
-    : ((nextTerm: number) =>
-        erlangSeriesSum(shape, x, k + 1, nextTerm, sum + nextTerm))(
-        term * (x / k),
-      );
+  if (k >= shape) return sum;
+  const nextTerm = term * (x / k);
+  return erlangSeriesSum(shape, x, k + 1, nextTerm, sum + nextTerm);
 }
 
 function logFactorial(n: number, k = 1, sum = 0): number {
@@ -113,12 +110,8 @@ describe('numerical properties', () => {
     });
 
     it('satisfies the gamma recurrence', () => {
-      const positiveLogScaleArbitrary = fc
-        .double({ min: -6, max: 4, noNaN: true })
-        .map((exponent) => 10 ** exponent);
-
       fc.assert(
-        fc.property(positiveLogScaleArbitrary, (x) => {
+        fc.property(fc.double({ min: 1e-6, max: 1e4, noNaN: true }), (x) => {
           assertClose(logGamma(x + 1), Math.log(x) + logGamma(x), {
             absoluteTolerance: 1.9e-12,
             relativeTolerance: 3e-15,
@@ -205,17 +198,18 @@ describe('numerical properties', () => {
           1e-9,
       );
 
-      const belowSmallShape = previousPositiveFloat(1e-8);
-      const belowSmallX = previousPositiveFloat(0.1);
+      const belowSmallShape = previousPositiveFloat(1e-5);
+      const smallShapeBoundary = 1 + belowSmallShape;
+      const belowSmallX = previousPositiveFloat(smallShapeBoundary);
       assert.ok(
         Math.abs(
-          regUpperGamma(belowSmallShape, 0.05) - regUpperGamma(1e-8, 0.05),
+          regUpperGamma(belowSmallShape, 0.05) - regUpperGamma(1e-5, 0.05),
         ) <= 2e-15,
       );
       assert.ok(
         Math.abs(
           regUpperGamma(belowSmallShape, belowSmallX) -
-            regUpperGamma(belowSmallShape, 0.1),
+            regUpperGamma(belowSmallShape, smallShapeBoundary),
         ) <= 2e-15,
       );
     });
@@ -251,29 +245,14 @@ describe('numerical properties', () => {
           (shape, probability) => {
             const inverse = invRegLowGamma(probability, shape);
 
-            assert.ok(Number.isFinite(inverse));
-            assert.ok(inverse >= 0);
+            assert.ok(inverse > 0 && inverse < 200);
             assertClose(erlangCDF(shape, inverse), probability, {
-              absoluteTolerance: 1e-10,
-              relativeTolerance: 1e-10,
+              absoluteTolerance: 0,
+              relativeTolerance: 5e-10,
             });
           },
         ),
         { numRuns: 150 },
-      );
-    });
-
-    it('matches the exponential quantile for shape one', () => {
-      fc.assert(
-        fc.property(probabilityArbitrary, (probability) => {
-          const expected = -Math.log1p(-probability);
-
-          assertClose(invRegLowGamma(probability, 1), expected, {
-            absoluteTolerance: 4e-10,
-            relativeTolerance: 4e-10,
-          });
-        }),
-        { numRuns: 200 },
       );
     });
 
@@ -297,26 +276,48 @@ describe('numerical properties', () => {
       );
     });
 
-    it('inverts Erlang tail probabilities with scale-aware accuracy', () => {
-      for (const shape of [1, 2, 5, 25, 50]) {
-        for (const [tail, relativeTolerance] of [
-          [1e-8, 2e-7],
-          [1e-12, 5e-4],
-        ] as const) {
-          for (const probability of [tail, 1 - tail]) {
-            const inverse = invRegLowGamma(probability, shape);
-            const actualTail =
-              probability < 0.5
-                ? erlangCDF(shape, inverse)
-                : erlangSurvival(shape, inverse);
+    it('inverts both Erlang tails with relative accuracy', () => {
+      const tolerance = { absoluteTolerance: 0, relativeTolerance: 5e-10 };
+      fc.assert(
+        fc.property(
+          fc.integer({ min: 1, max: 50 }),
+          fc.integer({ min: 2, max: 996 }),
+          // 1 - 2^-53 is the largest representable probability below one.
+          fc.integer({ min: 2, max: 53 }),
+          (shape, lowerExponent, upperExponent) => {
+            const lower = 2 ** -lowerExponent;
+            const upper = 2 ** -upperExponent;
+            const low = invRegLowGamma(lower, shape);
+            const high = invRegLowGamma(1 - upper, shape);
 
-            assertClose(actualTail, tail, {
+            // Bound the input to the recursive Erlang reference calculation.
+            assert.ok(0 < low && low < high && high < 200);
+            assertClose(erlangCDF(shape, low), lower, tolerance);
+            assertClose(erlangSurvival(shape, high), upper, tolerance);
+          },
+        ),
+        { numRuns: 300, examples: [[1, 996, 53], [50, 995, 29]] },
+      );
+    });
+
+    it('round-trips tiny shapes through the upper tail', () => {
+      fc.assert(
+        fc.property(
+          fc.integer({ min: 20, max: 53 }),
+          fc.integer({ min: 1, max: 650 }),
+          (exponent, ratio) => {
+            const tail = 2 ** -exponent;
+            // Bounding tail / shape keeps the quantile above underflow.
+            const shape = tail / ratio;
+            const x = invRegLowGamma(1 - tail, shape);
+            assertClose(regUpperGamma(shape, x), tail, {
               absoluteTolerance: 0,
-              relativeTolerance,
+              relativeTolerance: 5e-10,
             });
-          }
-        }
-      }
+          },
+        ),
+        { numRuns: 200, examples: [[20, 2], [53, 650]] },
+      );
     });
 
     it('is nondecreasing in probability', () => {
@@ -343,17 +344,17 @@ describe('numerical properties', () => {
   });
 
   describe('invChiSquareCDF', () => {
-    it('matches the exponential quantile for two degrees of freedom', () => {
+    it('inverts the exponential distribution for two degrees of freedom', () => {
       fc.assert(
-        fc.property(probabilityArbitrary, (probability) => {
-          const expected = -2 * Math.log1p(-probability);
-
-          assertClose(invChiSquareCDF(probability, 2), expected, {
-            absoluteTolerance: 4e-10,
-            relativeTolerance: 4e-10,
+        fc.property(probabilityArbitrary, (p) => {
+          const x = invChiSquareCDF(p, 2);
+          const tail = p > 0.5 ? Math.exp(-x / 2) : -Math.expm1(-x / 2);
+          assertClose(tail, Math.min(p, 1 - p), {
+            absoluteTolerance: 0,
+            relativeTolerance: 1e-13,
           });
         }),
-        { numRuns: 200 },
+        { numRuns: 200, examples: [[1e-300], [1 - Number.EPSILON / 2]] },
       );
     });
   });
@@ -362,18 +363,16 @@ describe('numerical properties', () => {
     it('matches the exponential distribution for two degrees of freedom', () => {
       fc.assert(
         fc.property(fc.double({ min: 0, max: 100, noNaN: true }), (value) => {
-          const expectedSurvival = Math.exp(-value / 2);
-
-          assertClose(chiSquareCDF(value, 2), 1 - expectedSurvival, {
-            absoluteTolerance: 5e-15,
-            relativeTolerance: 5e-15,
+          assertClose(chiSquareCDF(value, 2), -Math.expm1(-value / 2), {
+            absoluteTolerance: Number.MIN_VALUE,
+            relativeTolerance: 1e-13,
           });
-          assertClose(chiSquareSurvival(value, 2), expectedSurvival, {
+          assertClose(chiSquareSurvival(value, 2), Math.exp(-value / 2), {
             absoluteTolerance: 0,
             relativeTolerance: 1e-13,
           });
         }),
-        { numRuns: 200 },
+        { numRuns: 200, examples: [[1e-300], [1], [100]] },
       );
     });
 

@@ -1,10 +1,8 @@
-import { logGamma } from './logGamma.js';
+import { logGamma, logGamma1pOverX, SMALL_SHAPE } from './logGamma.js';
 
 const EPSILON = 1e-15;
 const MAXIMUM_ITERATIONS = 100_000;
 const LARGE_SHAPE = 2e6;
-const SMALL_SHAPE = 1e-8;
-const EULER_MASCHERONI = 0.5772156649015329;
 const TEMME_COEFFICIENTS = [
   1, -0.333333333333333370341, 0.0833333333333333287074,
   -0.0148148148148148153802, 0.00115740740740740734316,
@@ -86,7 +84,7 @@ export function regUpperGamma(a: number, x: number): number {
 }
 
 function regularizedGamma(a: number, x: number, upperTail: boolean): number {
-  if (typeof a !== 'number' || !Number.isFinite(a)) {
+  if (!Number.isFinite(a)) {
     throw new Error('The value in param a is not a number.');
   }
 
@@ -114,18 +112,14 @@ function regularizedGamma(a: number, x: number, upperTail: boolean): number {
     return temmeExpansion(a, x, upperTail);
   }
 
-  if (upperTail && a < SMALL_SHAPE && x < 0.1) {
-    return clampProbability(a * exponentialIntegral(x));
-  }
-
   if (x < a + 1) {
-    const lower = lowerGammaSeries(a, x);
-
-    if (!upperTail) {
-      return lower;
+    if (a < SMALL_SHAPE) {
+      const logLower = smallShapeLogLower(a, x);
+      return upperTail ? -Math.expm1(logLower) : Math.exp(logLower);
     }
 
-    return lower >= 1 - 1e-8 && x >= 0.1 ? upperGammaFraction(a, x) : 1 - lower;
+    const lower = lowerGammaSeries(a, x);
+    return upperTail ? 1 - lower : lower;
   }
 
   const upper = upperGammaFraction(a, x);
@@ -172,13 +166,15 @@ function upperGammaFraction(a: number, x: number): number {
   return clampProbability(h * Math.exp(-x + a * Math.log(x) - logGamma(a)));
 }
 
-function exponentialIntegral(x: number): number {
+// Expand exp(-t) in the defining integral for P. Keeping its logarithm
+// lets the upper tail retain precision even when P rounds to one.
+function smallShapeLogLower(a: number, x: number): number {
   let sum = 0;
   let term = 1;
 
   for (let iteration = 1; iteration <= MAXIMUM_ITERATIONS; iteration++) {
     term *= -x / iteration;
-    const delta = term / iteration;
+    const delta = term / (a + iteration);
     sum += delta;
 
     if (Math.abs(delta) <= Math.abs(sum) * EPSILON) {
@@ -186,7 +182,8 @@ function exponentialIntegral(x: number): number {
     }
   }
 
-  return -EULER_MASCHERONI - Math.log(x) - sum;
+  const correction = a < Number.EPSILON ? sum : Math.log1p(a * sum) / a;
+  return a * (Math.log(x) - logGamma1pOverX(a) + correction);
 }
 
 function approximateLargeShapeTail(

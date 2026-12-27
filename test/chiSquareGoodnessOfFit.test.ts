@@ -3,7 +3,6 @@ import { describe, it } from 'node:test';
 
 import fc from 'fast-check';
 
-import { chiSquareSurvival } from '../src/chiSquareCDF.js';
 import {
   chiSquareGoodnessOfFit,
   chiSquareStatistic,
@@ -19,6 +18,53 @@ describe('chiSquareStatistic', () => {
 
   it('accepts a single category without requiring matching totals', () => {
     assert.strictEqual(chiSquareStatistic([2], [1]), 1);
+  });
+
+  it('returns the expected count for a zero observation at any scale', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: Number.MIN_VALUE, max: Number.MAX_VALUE, noNaN: true }),
+        (expected) => {
+          assertClose(chiSquareStatistic([0], [expected]), expected, {
+            absoluteTolerance: 0,
+            relativeTolerance: 5e-15,
+          });
+        },
+      ),
+      {
+        numRuns: 200,
+        examples: [
+          [Number.MIN_VALUE],
+          [1e-200],
+          [1e-160],
+          [1e200],
+          [Number.MAX_VALUE],
+        ],
+      },
+    );
+  });
+
+  it('rejects sparse arrays in both public functions', () => {
+    const sparseCounts = fc
+      .sparseArray(fc.integer({ min: 1, max: 1000 }), {
+        minNumElements: 1,
+        maxLength: 20,
+      })
+      .filter((counts) => Object.keys(counts).length < counts.length);
+
+    fc.assert(
+      fc.property(sparseCounts, (sparse) => {
+        const dense = Array.from(sparse, (count) => count ?? 1);
+        for (const calculate of [chiSquareStatistic, chiSquareGoodnessOfFit]) {
+          assert.throws(() => calculate(sparse, dense), {
+            message: 'Every observed value must be finite and non-negative.',
+          });
+          assert.throws(() => calculate(dense, sparse), {
+            message: 'Every expected value must be finite and greater than 0.',
+          });
+        }
+      }),
+    );
   });
 
   it('is non-negative, reversal invariant, and homogeneous', () => {
@@ -95,40 +141,83 @@ describe('chiSquareGoodnessOfFit', () => {
   const observed = [8, 9, 11, 10, 12, 10];
   const expected = [10, 10, 10, 10, 10, 10];
 
-  it('returns the statistic, default degrees of freedom, and p-value', () => {
-    const result = chiSquareGoodnessOfFit(observed, expected);
-
-    assert.strictEqual(result.statistic, 1);
-    assert.strictEqual(result.degreesOfFreedom, 5);
-    assertClose(result.pValue, 0.9625657732472964);
+  it('uses the selected degrees of freedom for the p-value', () => {
+    // Reference survival probabilities from scipy.special.gammaincc(df / 2, 0.5).
+    for (const [options, df, pValue] of [
+      [undefined, 5, 0.9625657732472964],
+      [{ estimatedParameters: 2 }, 3, 0.8012519569012009],
+      [{ degreesOfFreedom: 2.5 }, 2.5, 0.7162100473346871],
+    ] as const) {
+      const result = chiSquareGoodnessOfFit(observed, expected, options);
+      assertClose(result.statistic, 1);
+      assert.strictEqual(result.degreesOfFreedom, df);
+      assertClose(result.pValue, pValue);
+    }
   });
 
-  it('subtracts estimated parameters from the degrees of freedom', () => {
-    const result = chiSquareGoodnessOfFit(observed, expected, {
-      estimatedParameters: 2,
-    });
+  it('matches the closed form for three equally likely categories', () => {
+    const counts = fc
+      .integer({ min: 1, max: 500 })
+      .chain((n) => fc.integer({ min: 0, max: n }).map((k) => ({ n, k })));
 
-    assert.strictEqual(result.degreesOfFreedom, 3);
-    assertClose(result.pValue, chiSquareSurvival(result.statistic, 3));
-  });
-
-  it('accepts explicit fractional degrees of freedom', () => {
-    const result = chiSquareGoodnessOfFit(observed, expected, {
-      degreesOfFreedom: 2.5,
-    });
-
-    assert.strictEqual(result.degreesOfFreedom, 2.5);
-    assertClose(result.pValue, chiSquareSurvival(result.statistic, 2.5));
+    fc.assert(
+      fc.property(counts, ({ n, k }) => {
+        const result = chiSquareGoodnessOfFit([n + k, n - k, n], [n, n, n]);
+        assert.strictEqual(result.degreesOfFreedom, 2);
+        assertClose(result.statistic, (2 * k ** 2) / n);
+        assertClose(result.pValue, Math.exp(-(k ** 2) / n), {
+          absoluteTolerance: 0,
+          relativeTolerance: 2e-13,
+        });
+      }),
+      { numRuns: 200, examples: [[{ n: 500, k: 500 }]] },
+    );
   });
 
   it('allows floating-point summation error in count totals', () => {
-    const result = chiSquareGoodnessOfFit([1, 0, 0], [1 / 3, 1 / 3, 1 / 3]);
+    // Summing six expected counts gives 100.00000000000001.
+    const rolls = [16, 18, 16, 14, 20, 16];
+    const result = chiSquareGoodnessOfFit(rolls, rolls.map(() => 100 / 6));
 
-    assert.strictEqual(result.degreesOfFreedom, 2);
-    assert.ok(Number.isFinite(result.statistic));
+    assertClose(result.statistic, 1.28);
+    assertClose(result.pValue, 0.9369761460075307);
+  });
+
+  it('distinguishes matching and mismatched totals when both sums overflow', () => {
+    const counts = fc.array(
+      fc.double({ min: 1e308, max: Number.MAX_VALUE, noNaN: true }),
+      { minLength: 2, maxLength: 10 },
+    );
+
+    fc.assert(
+      fc.property(counts, (observed) => {
+        const exact = chiSquareGoodnessOfFit(observed, observed);
+        assert.strictEqual(exact.statistic, 0);
+        assert.strictEqual(exact.pValue, 1);
+
+        const fit = chiSquareGoodnessOfFit(observed, observed.toReversed());
+        assert.ok(fit.pValue >= 0 && fit.pValue <= 1);
+
+        // Even two minimum counts still overflow when summed after scaling.
+        const reduced = observed.map((count) => count * 0.9);
+        assert.throws(
+          () => chiSquareGoodnessOfFit(observed, reduced),
+          /total matches/,
+        );
+      }),
+      { examples: [[[1e308, 1e308]]] },
+    );
   });
 
   it('rejects inputs that are not category counts with matching totals', () => {
+    assert.throws(
+      () => chiSquareGoodnessOfFit([1, 1], [1e308, 1e308]),
+      /total matches/,
+    );
+    assert.throws(
+      () => chiSquareGoodnessOfFit([0, 0], [1e-20, 1e-20]),
+      /total matches/,
+    );
     assert.throws(() => chiSquareGoodnessOfFit([1], [1]), {
       message: 'Goodness-of-fit testing requires at least two categories.',
     });
@@ -142,7 +231,12 @@ describe('chiSquareGoodnessOfFit', () => {
   });
 
   it('rejects invalid degrees-of-freedom options', () => {
-    for (const estimatedParameters of [-1, 0.5, Infinity]) {
+    for (const estimatedParameters of [
+      -1,
+      0.5,
+      Infinity,
+      null as unknown as number,
+    ]) {
       assert.throws(
         () =>
           chiSquareGoodnessOfFit(observed, expected, {

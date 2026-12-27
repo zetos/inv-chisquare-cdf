@@ -1,5 +1,8 @@
-import { logGamma } from './logGamma.js';
-import { regLowGamma } from './regLowGamma.js';
+import { logGamma, logGamma1pOverX, SMALL_SHAPE } from './logGamma.js';
+import { regLowGamma, regUpperGamma } from './regLowGamma.js';
+
+const HALLEY_ITERATIONS = 12;
+const BISECTION_ITERATIONS = 52;
 
 /**
  * Approximates the inverse of the lower regularized incomplete gamma function.
@@ -33,67 +36,76 @@ export function invRegLowGamma(p: number, a: number): number {
     return Math.max(100, a + 100 * Math.sqrt(a));
   }
 
-  if (p <= 0) {
+  if (p <= 0 || a === 0) {
     return 0;
   }
 
-  const a1 = a - 1;
-  const epsilon = 1e-8;
-  const logGammaOfA = logGamma(a);
-  let inverseRegLowGamma: number;
-  let iterationParameters: { afac: number; lna1: number } | undefined;
+  if (a === 1) return -Math.log1p(-p);
 
+  const logGammaOfA = logGamma(a);
+  let x = initialEstimate(p, a, logGammaOfA);
+
+  // The omitted relative correction is O(x). Refinement here can overflow
+  // both the density and its logarithmic derivative for subnormal quantiles.
+  if (x < Number.EPSILON) return x;
+
+  const a1 = a - 1;
+  const logMode = a > 1 ? Math.log(a1) : 0;
+  const peakDensity = a > 1 ? Math.exp(a1 * (logMode - 1) - logGammaOfA) : 1;
+  let lower = 0;
+  let upper = Infinity;
+
+  const limit = HALLEY_ITERATIONS + BISECTION_ITERATIONS;
+  for (let iteration = 0; iteration < limit; iteration++) {
+    const error =
+      p > 0.5 ? 1 - p - regUpperGamma(a, x) : regLowGamma(a, x) - p;
+    if (error === 0) return x;
+
+    if (error < 0) lower = x;
+    else upper = x;
+
+    // Try Halley's method first. If it leaves the bracket or stalls in a
+    // distant tail, expand the bracket or bisect it to guarantee progress.
+    if (iteration < HALLEY_ITERATIONS) {
+      const density =
+        a > 1
+          ? peakDensity * Math.exp(-(x - a1) + a1 * (Math.log(x) - logMode))
+          : Math.exp(-x + a1 * Math.log(x) - logGammaOfA);
+      const correction = error / density;
+      const step =
+        correction / (1 - 0.5 * Math.min(1, correction * (a1 / x - 1)));
+      const candidate = x - step;
+      if (Math.abs(step) < 1e-8 * x) return candidate;
+      if (candidate > lower && candidate < upper) {
+        x = candidate;
+        continue;
+      }
+    }
+
+    const midpoint = upper === Infinity ? 2 * x : lower + (upper - lower) / 2;
+    if (midpoint === x) return x;
+    x = midpoint;
+  }
+
+  return x;
+}
+
+function initialEstimate(p: number, a: number, logGammaOfA: number): number {
   if (a > 1) {
-    const lna1 = Math.log(a1);
-    const afac = Math.exp(a1 * (lna1 - 1) - logGammaOfA);
-    const probabilityTail = p < 0.5 ? p : 1 - p;
-    const t = Math.sqrt(-2 * Math.log(probabilityTail));
+    const t = Math.sqrt(-2 * Math.log(Math.min(p, 1 - p)));
     const approximation =
       (p < 0.5 ? -1 : 1) *
       ((2.30753 + t * 0.27061) / (1 + t * (0.99229 + t * 0.04481)) - t);
-
-    inverseRegLowGamma = Math.max(
-      1e-3,
-      a * Math.pow(1 - 1 / (9 * a) - approximation / (3 * Math.sqrt(a)), 3),
-    );
-    iterationParameters = { afac, lna1 };
+    const estimate =
+      a * (1 - 1 / (9 * a) - approximation / (3 * Math.sqrt(a))) ** 3;
+    if (estimate >= 0.1 * a) return estimate;
   } else {
     const threshold = 1 - a * (0.253 + a * 0.12);
-    inverseRegLowGamma =
-      p < threshold
-        ? Math.pow(p / threshold, 1 / a)
-        : 1 - Math.log(1 - (p - threshold) / (1 - threshold));
+    if (p >= threshold) return 1 - Math.log((1 - p) / (1 - threshold));
   }
 
-  for (let iteration = 0; iteration < 12; iteration++) {
-    if (inverseRegLowGamma <= 0) {
-      return 0;
-    }
-
-    const error = regLowGamma(a, inverseRegLowGamma) - p;
-    const derivative =
-      iterationParameters === undefined
-        ? Math.exp(
-            -inverseRegLowGamma +
-              a1 * Math.log(inverseRegLowGamma) -
-              logGammaOfA,
-          )
-        : iterationParameters.afac *
-          Math.exp(
-            -(inverseRegLowGamma - a1) +
-              a1 * (Math.log(inverseRegLowGamma) - iterationParameters.lna1),
-          );
-    const correction = error / derivative;
-    const step =
-      correction /
-      (1 - 0.5 * Math.min(1, correction * ((a - 1) / inverseRegLowGamma - 1)));
-    const candidate = inverseRegLowGamma - step;
-    inverseRegLowGamma = candidate <= 0 ? 0.5 * (candidate + step) : candidate;
-
-    if (Math.abs(step) < epsilon * inverseRegLowGamma) {
-      break;
-    }
-  }
-
-  return inverseRegLowGamma;
+  // Invert P(a, x) ~ x^a / Gamma(1 + a) in log space.
+  return a < SMALL_SHAPE
+    ? Math.exp(Math.log(p) / a + logGamma1pOverX(a))
+    : Math.exp((Math.log(p) + logGammaOfA + Math.log(a)) / a);
 }

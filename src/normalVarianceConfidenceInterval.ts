@@ -40,11 +40,7 @@ export function normalVarianceConfidenceInterval(
   sampleSize: number,
   confidenceLevel = 0.95,
 ): ConfidenceInterval {
-  if (
-    typeof sampleVariance !== 'number' ||
-    !Number.isFinite(sampleVariance) ||
-    sampleVariance < 0
-  ) {
+  if (!Number.isFinite(sampleVariance) || sampleVariance < 0) {
     throw new Error('The sample variance must be finite and non-negative.');
   }
 
@@ -53,7 +49,6 @@ export function normalVarianceConfidenceInterval(
   }
 
   if (
-    typeof confidenceLevel !== 'number' ||
     !Number.isFinite(confidenceLevel) ||
     confidenceLevel <= 0 ||
     confidenceLevel >= 1
@@ -77,9 +72,15 @@ export function normalVarianceConfidenceInterval(
 
   const degreesOfFreedom = sampleSize - 1;
   const scaledVariance = degreesOfFreedom * sampleVariance;
+  const endpoint = (probability: number) => {
+    const quantile = invChiSquareCDF(probability, degreesOfFreedom);
+    return scaledVariance === Infinity
+      ? sampleVariance * (degreesOfFreedom / quantile)
+      : scaledVariance / quantile;
+  };
 
   return {
-    lower: scaledVariance / invChiSquareCDF(upperProbability, degreesOfFreedom),
-    upper: scaledVariance / invChiSquareCDF(lowerProbability, degreesOfFreedom),
+    lower: endpoint(upperProbability),
+    upper: endpoint(lowerProbability),
   };
 }

@@ -23,6 +23,8 @@ describe('chi-square distribution', () => {
     assert.strictEqual(chiSquareSurvival(0, 5), 1);
     assert.strictEqual(chiSquareCDF(Infinity, 5), 1);
     assert.strictEqual(chiSquareSurvival(Infinity, 5), 0);
+    assert.strictEqual(chiSquareCDF(0, Number.MIN_VALUE), 0);
+    assert.strictEqual(chiSquareSurvival(0, Number.MIN_VALUE), 1);
     assert.strictEqual(chiSquareCDF(1, Number.MIN_VALUE), 1);
     assert.strictEqual(chiSquareSurvival(1, Number.MIN_VALUE), 0);
   });

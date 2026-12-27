@@ -3,6 +3,13 @@ const LANCZOS_COEFFICIENTS = [
   0.1208650973866179e-2, -0.5395239384953e-5,
 ] as const;
 const EULER_MASCHERONI = 0.5772156649015329;
+export const SMALL_SHAPE: number = 1e-5;
+
+// Taylor series for log Gamma(1 + x) / x through -zeta(3) x^2 / 3.
+// Keeping x factored out also works for subnormal shapes.
+export function logGamma1pOverX(x: number): number {
+  return -EULER_MASCHERONI + x * (Math.PI ** 2 / 12 - x * 0.40068563438653143);
+}
 
 /**
  * Approximates the natural logarithm of the gamma function.
@@ -38,8 +45,8 @@ export function logGamma(x: number): number {
     throw new Error('The value is a negative number.');
   }
 
-  if (x < Math.sqrt(Number.EPSILON)) {
-    return -Math.log(x) + Math.log1p(-EULER_MASCHERONI * x);
+  if (x < SMALL_SHAPE) {
+    return x * logGamma1pOverX(x) - Math.log(x);
   }
 
   const shifted = x + 5.5;
