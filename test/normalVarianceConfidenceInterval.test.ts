@@ -7,19 +7,11 @@ import { normalVarianceConfidenceInterval } from '../src/normalVarianceConfidenc
 import { assertClose } from './assertClose.js';
 
 describe('normalVarianceConfidenceInterval', () => {
-  it('returns a reference confidence interval for population variance', () => {
-    const interval = normalVarianceConfidenceInterval(4, 20, 0.95);
+  it('returns the reference 95% interval by default', () => {
+    const interval = normalVarianceConfidenceInterval(4, 20);
 
     assertClose(interval.lower, 2.313382559472031);
     assertClose(interval.upper, 8.533078016943891);
-  });
-
-  it('defaults to a 95% confidence level', () => {
-    const defaultInterval = normalVarianceConfidenceInterval(25, 30);
-    const explicitInterval = normalVarianceConfidenceInterval(25, 30, 0.95);
-
-    assertClose(defaultInterval.lower, explicitInterval.lower);
-    assertClose(defaultInterval.upper, explicitInterval.upper);
   });
 
   it('returns a zero interval for zero sample variance', () => {
@@ -27,12 +19,6 @@ describe('normalVarianceConfidenceInterval', () => {
       lower: 0,
       upper: 0,
     });
-  });
-
-  it('preserves finite endpoints when the scaled variance overflows', () => {
-    const interval = normalVarianceConfidenceInterval(1e307, 20);
-    assertClose(interval.lower / 1e307, 0.5783456398680306);
-    assertClose(interval.upper / 1e307, 2.133269504235841);
   });
 
   it('scales both endpoints linearly for large sample variances', () => {
@@ -51,7 +37,10 @@ describe('normalVarianceConfidenceInterval', () => {
           assertClose(scaled.upper / variance, unit.upper, tolerance);
         },
       ),
-      { numRuns: 200, examples: [[20, 99, Number.MAX_VALUE / 8]] },
+      {
+        numRuns: 200,
+        examples: [[20, 95, 1e307], [20, 99, Number.MAX_VALUE / 8]],
+      },
     );
   });
 

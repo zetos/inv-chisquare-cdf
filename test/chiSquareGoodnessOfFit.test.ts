@@ -3,7 +3,6 @@ import { describe, it } from 'node:test';
 
 import fc from 'fast-check';
 
-import { chiSquareSurvival } from '../src/chiSquareCDF.js';
 import {
   chiSquareGoodnessOfFit,
   chiSquareStatistic,
@@ -142,12 +141,18 @@ describe('chiSquareGoodnessOfFit', () => {
   const observed = [8, 9, 11, 10, 12, 10];
   const expected = [10, 10, 10, 10, 10, 10];
 
-  it('returns the statistic, default degrees of freedom, and p-value', () => {
-    const result = chiSquareGoodnessOfFit(observed, expected);
-
-    assert.strictEqual(result.statistic, 1);
-    assert.strictEqual(result.degreesOfFreedom, 5);
-    assertClose(result.pValue, 0.9625657732472964);
+  it('uses the selected degrees of freedom for the p-value', () => {
+    // Reference survival probabilities from scipy.special.gammaincc(df / 2, 0.5).
+    for (const [options, df, pValue] of [
+      [undefined, 5, 0.9625657732472964],
+      [{ estimatedParameters: 2 }, 3, 0.8012519569012009],
+      [{ degreesOfFreedom: 2.5 }, 2.5, 0.7162100473346871],
+    ] as const) {
+      const result = chiSquareGoodnessOfFit(observed, expected, options);
+      assertClose(result.statistic, 1);
+      assert.strictEqual(result.degreesOfFreedom, df);
+      assertClose(result.pValue, pValue);
+    }
   });
 
   it('matches the closed form for three equally likely categories', () => {
@@ -169,29 +174,13 @@ describe('chiSquareGoodnessOfFit', () => {
     );
   });
 
-  it('subtracts estimated parameters from the degrees of freedom', () => {
-    const result = chiSquareGoodnessOfFit(observed, expected, {
-      estimatedParameters: 2,
-    });
-
-    assert.strictEqual(result.degreesOfFreedom, 3);
-    assertClose(result.pValue, chiSquareSurvival(result.statistic, 3));
-  });
-
-  it('accepts explicit fractional degrees of freedom', () => {
-    const result = chiSquareGoodnessOfFit(observed, expected, {
-      degreesOfFreedom: 2.5,
-    });
-
-    assert.strictEqual(result.degreesOfFreedom, 2.5);
-    assertClose(result.pValue, chiSquareSurvival(result.statistic, 2.5));
-  });
-
   it('allows floating-point summation error in count totals', () => {
-    const result = chiSquareGoodnessOfFit([1, 0, 0], [1 / 3, 1 / 3, 1 / 3]);
+    // Summing six expected counts gives 100.00000000000001.
+    const rolls = [16, 18, 16, 14, 20, 16];
+    const result = chiSquareGoodnessOfFit(rolls, rolls.map(() => 100 / 6));
 
-    assert.strictEqual(result.degreesOfFreedom, 2);
-    assert.ok(Number.isFinite(result.statistic));
+    assertClose(result.statistic, 1.28);
+    assertClose(result.pValue, 0.9369761460075307);
   });
 
   it('distinguishes matching and mismatched totals when both sums overflow', () => {

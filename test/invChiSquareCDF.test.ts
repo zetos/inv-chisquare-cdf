@@ -14,8 +14,7 @@ describe('invChiSquareCDF', () => {
     // Invert the integer-shape Erlang CDF with high-precision arithmetic.
     assertClose(invChiSquareCDF(1e-15, 16), 0.10096138957660207);
     assertClose(invChiSquareCDF(1e-14, 14), 0.06788767122764313);
-    const p = 1 - Number.EPSILON / 2;
-    assertClose(invChiSquareCDF(p, 2), -2 * Math.log1p(-p));
+    assertClose(invChiSquareCDF(1 - Number.EPSILON / 2, 2), 73.4736011393542);
   });
 
   it('returns a representable subnormal quantile for fractional degrees of freedom', () => {
@@ -30,7 +29,7 @@ describe('invChiSquareCDF', () => {
       {message: 'The value in param "probability" is not an number.'},
     );
     assert.throws(
-      () => invChiSquareCDF(true as unknown as number, 6),
+      () => invChiSquareCDF(Number.NaN, 6),
       {message: 'The value in param "probability" is not an number.'},
     );
     assert.throws(
