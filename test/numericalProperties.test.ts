@@ -298,26 +298,48 @@ describe('numerical properties', () => {
       );
     });
 
-    it('inverts Erlang tail probabilities with scale-aware accuracy', () => {
-      for (const shape of [1, 2, 5, 25, 50]) {
-        for (const [tail, relativeTolerance] of [
-          [1e-8, 2e-7],
-          [1e-12, 5e-4],
-        ] as const) {
-          for (const probability of [tail, 1 - tail]) {
-            const inverse = invRegLowGamma(probability, shape);
-            const actualTail =
-              probability < 0.5
-                ? erlangCDF(shape, inverse)
-                : erlangSurvival(shape, inverse);
+    it('inverts both Erlang tails with relative accuracy', () => {
+      const tolerance = { absoluteTolerance: 0, relativeTolerance: 5e-10 };
+      fc.assert(
+        fc.property(
+          fc.integer({ min: 1, max: 50 }),
+          fc.integer({ min: 2, max: 996 }),
+          // 1 - 2^-53 is the largest representable probability below one.
+          fc.integer({ min: 2, max: 53 }),
+          (shape, lowerExponent, upperExponent) => {
+            const lower = 2 ** -lowerExponent;
+            const upper = 2 ** -upperExponent;
+            const low = invRegLowGamma(lower, shape);
+            const high = invRegLowGamma(1 - upper, shape);
 
-            assertClose(actualTail, tail, {
+            // Bound the input to the recursive Erlang reference calculation.
+            assert.ok(0 < low && low < high && high < 200);
+            assertClose(erlangCDF(shape, low), lower, tolerance);
+            assertClose(erlangSurvival(shape, high), upper, tolerance);
+          },
+        ),
+        { numRuns: 300, examples: [[1, 996, 53], [50, 995, 29]] },
+      );
+    });
+
+    it('round-trips tiny shapes through the upper tail', () => {
+      fc.assert(
+        fc.property(
+          fc.integer({ min: 20, max: 53 }),
+          fc.integer({ min: 1, max: 650 }),
+          (exponent, ratio) => {
+            const tail = 2 ** -exponent;
+            // Bounding tail / shape keeps the quantile above underflow.
+            const shape = tail / ratio;
+            const x = invRegLowGamma(1 - tail, shape);
+            assertClose(regUpperGamma(shape, x), tail, {
               absoluteTolerance: 0,
-              relativeTolerance,
+              relativeTolerance: 5e-10,
             });
-          }
-        }
-      }
+          },
+        ),
+        { numRuns: 200, examples: [[20, 2], [53, 650]] },
+      );
     });
 
     it('is nondecreasing in probability', () => {

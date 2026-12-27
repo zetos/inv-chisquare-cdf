@@ -21,26 +21,51 @@ describe('chiSquareStatistic', () => {
     assert.strictEqual(chiSquareStatistic([2], [1]), 1);
   });
 
-  it('avoids intermediate overflow and underflow when squaring differences', () => {
-    for (const expected of [1e200, 1e-160, 1e-200]) {
-      assertClose(chiSquareStatistic([0], [expected]), expected, {
-        absoluteTolerance: 0,
-        relativeTolerance: 1e-15,
-      });
-    }
+  it('returns the expected count for a zero observation at any scale', () => {
+    fc.assert(
+      fc.property(
+        fc.double({ min: Number.MIN_VALUE, max: Number.MAX_VALUE, noNaN: true }),
+        (expected) => {
+          assertClose(chiSquareStatistic([0], [expected]), expected, {
+            absoluteTolerance: 0,
+            relativeTolerance: 5e-15,
+          });
+        },
+      ),
+      {
+        numRuns: 200,
+        examples: [
+          [Number.MIN_VALUE],
+          [1e-200],
+          [1e-160],
+          [1e200],
+          [Number.MAX_VALUE],
+        ],
+      },
+    );
   });
 
   it('rejects sparse arrays in both public functions', () => {
-    const sparse = new Array<number>(2);
-    sparse[1] = 10;
-    for (const calculate of [chiSquareStatistic, chiSquareGoodnessOfFit]) {
-      assert.throws(() => calculate(sparse, [5, 5]), {
-        message: 'Every observed value must be finite and non-negative.',
-      });
-      assert.throws(() => calculate([5, 5], sparse), {
-        message: 'Every expected value must be finite and greater than 0.',
-      });
-    }
+    const sparseCounts = fc
+      .sparseArray(fc.integer({ min: 1, max: 1000 }), {
+        minNumElements: 1,
+        maxLength: 20,
+      })
+      .filter((counts) => Object.keys(counts).length < counts.length);
+
+    fc.assert(
+      fc.property(sparseCounts, (sparse) => {
+        const dense = Array.from(sparse, (count) => count ?? 1);
+        for (const calculate of [chiSquareStatistic, chiSquareGoodnessOfFit]) {
+          assert.throws(() => calculate(sparse, dense), {
+            message: 'Every observed value must be finite and non-negative.',
+          });
+          assert.throws(() => calculate(dense, sparse), {
+            message: 'Every expected value must be finite and greater than 0.',
+          });
+        }
+      }),
+    );
   });
 
   it('is non-negative, reversal invariant, and homogeneous', () => {
@@ -125,6 +150,25 @@ describe('chiSquareGoodnessOfFit', () => {
     assertClose(result.pValue, 0.9625657732472964);
   });
 
+  it('matches the closed form for three equally likely categories', () => {
+    const counts = fc
+      .integer({ min: 1, max: 500 })
+      .chain((n) => fc.integer({ min: 0, max: n }).map((k) => ({ n, k })));
+
+    fc.assert(
+      fc.property(counts, ({ n, k }) => {
+        const result = chiSquareGoodnessOfFit([n + k, n - k, n], [n, n, n]);
+        assert.strictEqual(result.degreesOfFreedom, 2);
+        assertClose(result.statistic, (2 * k ** 2) / n);
+        assertClose(result.pValue, Math.exp(-(k ** 2) / n), {
+          absoluteTolerance: 0,
+          relativeTolerance: 2e-13,
+        });
+      }),
+      { numRuns: 200, examples: [[{ n: 500, k: 500 }]] },
+    );
+  });
+
   it('subtracts estimated parameters from the degrees of freedom', () => {
     const result = chiSquareGoodnessOfFit(observed, expected, {
       estimatedParameters: 2,
@@ -150,17 +194,41 @@ describe('chiSquareGoodnessOfFit', () => {
     assert.ok(Number.isFinite(result.statistic));
   });
 
-  it('compares count totals even when the sum overflows', () => {
-    const counts = [1e308, 1e308];
-    assert.strictEqual(chiSquareGoodnessOfFit(counts, counts).statistic, 0);
-    assert.throws(() => chiSquareGoodnessOfFit([1, 1], counts), /total matches/);
-    assert.throws(
-      () => chiSquareGoodnessOfFit([0, 0], [1e-20, 1e-20]),
-      /total matches/,
+  it('distinguishes matching and mismatched totals when both sums overflow', () => {
+    const counts = fc.array(
+      fc.double({ min: 1e308, max: Number.MAX_VALUE, noNaN: true }),
+      { minLength: 2, maxLength: 10 },
+    );
+
+    fc.assert(
+      fc.property(counts, (observed) => {
+        const exact = chiSquareGoodnessOfFit(observed, observed);
+        assert.strictEqual(exact.statistic, 0);
+        assert.strictEqual(exact.pValue, 1);
+
+        const fit = chiSquareGoodnessOfFit(observed, observed.toReversed());
+        assert.ok(fit.pValue >= 0 && fit.pValue <= 1);
+
+        // Even two minimum counts still overflow when summed after scaling.
+        const reduced = observed.map((count) => count * 0.9);
+        assert.throws(
+          () => chiSquareGoodnessOfFit(observed, reduced),
+          /total matches/,
+        );
+      }),
+      { examples: [[[1e308, 1e308]]] },
     );
   });
 
   it('rejects inputs that are not category counts with matching totals', () => {
+    assert.throws(
+      () => chiSquareGoodnessOfFit([1, 1], [1e308, 1e308]),
+      /total matches/,
+    );
+    assert.throws(
+      () => chiSquareGoodnessOfFit([0, 0], [1e-20, 1e-20]),
+      /total matches/,
+    );
     assert.throws(() => chiSquareGoodnessOfFit([1], [1]), {
       message: 'Goodness-of-fit testing requires at least two categories.',
     });

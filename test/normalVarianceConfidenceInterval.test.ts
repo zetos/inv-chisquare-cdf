@@ -35,6 +35,26 @@ describe('normalVarianceConfidenceInterval', () => {
     assertClose(interval.upper / 1e307, 2.133269504235841);
   });
 
+  it('scales both endpoints linearly for large sample variances', () => {
+    // (n - 1) * variance overflows throughout this range, but both endpoints fit.
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 20, max: 100 }),
+        fc.integer({ min: 1, max: 99 }),
+        fc.double({ min: 1e307, max: Number.MAX_VALUE / 8, noNaN: true }),
+        (n, percent, variance) => {
+          const level = percent / 100;
+          const unit = normalVarianceConfidenceInterval(1, n, level);
+          const scaled = normalVarianceConfidenceInterval(variance, n, level);
+          const tolerance = { absoluteTolerance: 0, relativeTolerance: 1e-14 };
+          assertClose(scaled.lower / variance, unit.lower, tolerance);
+          assertClose(scaled.upper / variance, unit.upper, tolerance);
+        },
+      ),
+      { numRuns: 200, examples: [[20, 99, Number.MAX_VALUE / 8]] },
+    );
+  });
+
   it('widens as the confidence level increases', () => {
     const narrow = normalVarianceConfidenceInterval(4, 20, 0.9);
     const wide = normalVarianceConfidenceInterval(4, 20, 0.99);
